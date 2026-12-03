@@ -191,6 +191,10 @@ const fmt=n=>n.toLocaleString('en-US');
 
 /* ---------- map ---------- */
 map = L.map('map',{zoomControl:true, preferCanvas:true}).setView([31.2,-99.3],6);
+// Incident dots get their own pane above the district/county overlay pane (z 400),
+// so they always draw on top no matter which layer loads last.
+map.createPane('ptPane').style.zIndex = 450;
+const ptRenderer = L.canvas({pane:'ptPane'});
 let countyLayer=null;
 fetch('tx-counties.json').then(r=>r.json()).then(fc=>{
   countyLayer = L.geoJSON(fc,{interactive:false,
@@ -237,7 +241,6 @@ function drawGeo(){
     }
   }).addTo(map);
   if(countyLayer) countyLayer.bringToBack();
-  if(ptLayer) ptLayer.bringToFront();
   updateLegend();
 }
 function drawPoints(){
@@ -246,6 +249,7 @@ function drawPoints(){
   const feats = DATA.pts.filter(p=>ptMatches(p) && (!selected || p[di]===selected));
   ptLayer = L.layerGroup(feats.map(p=>
     L.circleMarker([p[0],p[1]],{
+      pane:'ptPane', renderer:ptRenderer,
       radius:ptRadius(p), color:'#ffffff', weight:1.1, opacity:.95,
       fillColor:'var(--accent)', fillColor:getComputedStyle(document.body).getPropertyValue('--accent').trim(),
       fillOpacity:.8
