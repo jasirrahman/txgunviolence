@@ -50,7 +50,7 @@ h1 span{color:var(--text-3);font-weight:400}
 .spacer{flex:1}
 #searchbox{
   font:inherit;font-size:12.5px;padding:6px 10px;border:1px solid var(--border-strong);
-  border-radius:7px;background:var(--surface-1);color:var(--text-1);width:230px;
+  border-radius:7px;background:var(--surface-1);color:var(--text-1);width:280px;max-width:100%;
 }
 #chips{
   padding:8px 16px;background:var(--surface-1);border-bottom:1px solid var(--border);
@@ -142,7 +142,7 @@ button.link{background:none;border:0;color:var(--s600);font:inherit;font-size:11
     <button id="mCount" aria-pressed="false">Incidents</button>
   </div>
   <div class="spacer"></div>
-  <input id="searchbox" type="search" placeholder="District number or city…" aria-label="Search district or city">
+  <input id="searchbox" type="search" placeholder="Home address, district number or city…" aria-label="Search by home address, district number or city">
 </header>
 
 <div id="chips">
@@ -185,6 +185,7 @@ const CATLABEL = {homicide:'Homicide / assault',suicide:'Suicide',dv:'Domestic v
 const RAMP = ['#cce3fd','#9dc8f7','#6aabf1','#338ced','#2370cd','#1757ac','#0e3d7e'];
 
 let DATA=null, chamber='house', metric='rate', filter='all', selected=null, showTable=false;
+let addr=null, addrMarker=null;   // address lookup result: {label,lat,lng,hd,sd} or {pending} / {error}
 let map, geoLayer=null, ptLayer=null, geo={house:null,senate:null}, breaks=[];
 const $=id=>document.getElementById(id);
 const fmt=n=>n.toLocaleString('en-US');
@@ -339,7 +340,7 @@ function districtPanel(d){
                        : `${(r.inc/sw).toFixed(2)}× the statewide district average`;
   return `
   ${filter==='suicide'?suicideNote():''}
-  <button class="link" onclick="selectDistrict(null)">&larr; All of Texas</button>
+  <button class="link" onclick="clearAddr();$('searchbox').value='';selectDistrict(null)">&larr; All of Texas</button>
   <h2 style="margin-top:8px">${lab} ${d}</h2>
   <p class="sub">${fmt(r.pop)} residents · ${cmp}</p>
   <div class="tiles">
@@ -380,10 +381,23 @@ function tableView(){
      <td>${fmt(r.inc)}</td><td>${fmt(r.killed)}</td><td>${fmt(r.injured)}</td><td>${r.rate}</td></tr>`).join('')}
   </table>`;
 }
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function addrCard(){
+  if(!addr) return '';
+  const WRM='<a href="https://wrm.capitol.texas.gov/home" target="_blank" rel="noopener">Who Represents Me</a>';
+  if(addr.pending) return `<div class="note">Looking up that address…</div>`;
+  if(addr.error) return `<div class="note">${addr.error} You can also try the Texas Legislature's ${WRM} lookup.</div>`;
+  const other = chamber==='house' ? ['senate','SD',addr.sd] : ['house','HD',addr.hd];
+  return `<div class="note"><b>${esc(addr.label)}</b><br>
+    House District ${addr.hd??'—'} · Senate District ${addr.sd??'—'}
+    ${other[2]?`<br><button class="link" onclick="showAddrDistrict('${other[0]}')">View ${other[1]} ${other[2]}</button>`:''}
+    <br>Find your legislators on the Texas Legislature's ${WRM} lookup.
+    <br><span class="muted" style="font-size:11px">Address located with OpenStreetMap Nominatim; it is sent to their servers and not stored here.</span></div>`;
+}
 function renderPanel(){
   const warn = filter==='suicide' ? suicideNote() : '';
-  $('panel').innerHTML = showTable ? warn+tableView()
-    : (selected ? districtPanel(selected) : warn+statewide());
+  $('panel').innerHTML = addrCard() + (showTable ? warn+tableView()
+    : (selected ? districtPanel(selected) : warn+statewide()));
   $('panel').scrollTop=0;
 }
 function refresh(){ drawGeo(); drawPoints(); chipCounts(); renderPanel(); }
@@ -442,10 +456,65 @@ segPair('mRate','mCount',isFirst=>{ metric=isFirst?'rate':'count'; });
 
 $('searchbox').onchange = e=>{
   const q=e.target.value.trim();
-  if(!q) return selectDistrict(null);
-  if(/^\d+$/.test(q)) return selectDistrict(+q);
-  const hit=DATA.pts.find(p=>(p[8]||'').toLowerCase().startsWith(q.toLowerCase()));
-  if(hit){ map.setView([hit[0],hit[1]],11); }
+  if(!q){ clearAddr(); return selectDistrict(null); }
+  if(/^\d+$/.test(q)){ clearAddr(); return selectDistrict(+q); }
+  // Bare city name (no digits) that matches an incident city: keep the old jump-to-city.
+  const hit=!/\d/.test(q) && DATA.pts.find(p=>(p[8]||'').toLowerCase().startsWith(q.toLowerCase()));
+  if(hit){ clearAddr(); renderPanel(); map.setView([hit[0],hit[1]],11); return; }
+  lookupAddress(q);
+};
+
+/* ---------- address lookup ---------- */
+// Geocode with OpenStreetMap Nominatim (free, browser-friendly, ~1 request/sec),
+// then ask TIGERweb which House/Senate district contains the point (exact
+// boundaries; same service the map shading uses). Falls back to the loaded,
+// simplified district shapes if that query fails.
+const TIGER='https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Legislative/MapServer';
+function clearAddr(){ addr=null; if(addrMarker){ map.removeLayer(addrMarker); addrMarker=null; } }
+function inRing(x,y,ring){ let c=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){ const [xi,yi]=ring[i],[xj,yj]=ring[j];
+    if((yi>y)!==(yj>y) && x<(xj-xi)*(y-yi)/(yj-yi)+xi) c=!c; } return c; }
+function localDistrict(fc,lng,lat){
+  if(!fc) return null;
+  for(const f of fc.features){ const g=f.geometry; if(!g) continue;
+    const polys = g.type==='Polygon'?[g.coordinates]:g.coordinates;
+    for(const P of polys) if(inRing(lng,lat,P[0]) && !P.slice(1).some(h=>inRing(lng,lat,h))) return +f.properties.BASENAME; }
+  return null;
+}
+async function districtAt(layer,lng,lat){
+  const u=`${TIGER}/${layer}/query?`+new URLSearchParams({geometry:`${lng},${lat}`,geometryType:'esriGeometryPoint',
+    inSR:'4326',spatialRel:'esriSpatialRelIntersects',where:"STATE='48'",outFields:'BASENAME',returnGeometry:'false',f:'json'});
+  const j=await fetch(u).then(r=>r.json());
+  const f=(j.features||[])[0]; return f?+f.attributes.BASENAME:null;
+}
+async function lookupAddress(q){
+  clearAddr(); addr={pending:true}; renderPanel();
+  try{
+    const qq=/\b(tx|texas)\b/i.test(q)?q:q+', Texas';
+    const u='https://nominatim.openstreetmap.org/search?'+new URLSearchParams({q:qq,format:'jsonv2',countrycodes:'us',limit:'1',addressdetails:'1'});
+    const r=(await fetch(u,{headers:{'Accept-Language':'en'}}).then(r=>r.json()))[0];
+    if(!r || (r.address&&r.address.state&&r.address.state!=='Texas')){
+      addr={error:"Couldn't find that address in Texas. Try adding the city and ZIP code."}; return renderPanel(); }
+    const lat=+r.lat, lng=+r.lon;
+    let hd,sd;
+    try{ [hd,sd]=await Promise.all([districtAt(2,lng,lat),districtAt(1,lng,lat)]); }
+    catch(_){ hd=localDistrict(geo.house,lng,lat); sd=localDistrict(geo.senate,lng,lat); }
+    if(hd==null && sd==null){ addr={error:"Found the address but couldn't match it to a district."}; return renderPanel(); }
+    const a=r.address||{};
+    const label=[[a.house_number,a.road].filter(Boolean).join(' '), a.city||a.town||a.village||a.county, a.postcode]
+      .filter(Boolean).join(', ') || r.display_name;
+    addr={label,lat,lng,hd,sd};
+    addrMarker=L.marker([lat,lng],{title:label,interactive:false,keyboard:false}).addTo(map);   // marker pane sits above the dots
+    const d = chamber==='house'?hd:sd;
+    if(d) selectDistrict(d); else renderPanel();
+  }catch(err){
+    addr={error:"The address service didn't respond."}; renderPanel();
+  }
+}
+window.showAddrDistrict = function(ch){
+  if(!addr) return;
+  $(ch==='house'?'bHouse':'bSenate').click();
+  selectDistrict(ch==='house'?addr.hd:addr.sd);
 };
 
 /* ---------- boot ---------- */
