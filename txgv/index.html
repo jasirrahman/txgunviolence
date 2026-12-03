@@ -122,6 +122,10 @@ table.tbl th,table.tbl td{text-align:right;padding:3px 5px;border-bottom:1px sol
 table.tbl th:first-child,table.tbl td:first-child{text-align:left}
 table.tbl th{color:var(--text-3);font-weight:600;text-transform:uppercase;font-size:10px;letter-spacing:.05em}
 .muted{color:var(--text-3);font-size:12px}
+table.tbl tr.catrow{cursor:pointer}
+table.tbl tr.catrow:hover td{background:var(--surface-2)}
+table.tbl tr.catrow.on td{background:var(--accent);color:#fff;font-weight:600}
+table.tbl tr.catrow button.link{color:inherit;text-decoration:none;font-size:inherit;text-align:left}
 button.link{background:none;border:0;color:var(--s600);font:inherit;font-size:11.5px;cursor:pointer;padding:0;text-decoration:underline}
 </style>
 </head>
@@ -321,7 +325,9 @@ function statewide(){
 }
 function districtPanel(d){
   const r=rowFor(d), lab=chamber==='house'?'House District':'Senate District';
-  const tops=(DATA[chamber].top[d]||[]);
+  const allTops=(DATA[chamber].top[d]||[]);
+  const tops=(filter==='all' ? allTops
+    : allTops.filter(t=>t.cat && t.cat[CAT.indexOf(filter)]==='1')).slice(0,3);
   const sw=rows().reduce((a,x)=>a+x.inc,0)/rows().length;
   if(!r) return `<h2>${lab} ${d}</h2><p class="sub">No incidents recorded for 2025.</p>`;
   const cmp = r.inc>sw ? `${(r.inc/sw).toFixed(1)}× the statewide district average`
@@ -337,16 +343,19 @@ function districtPanel(d){
     <div class="tile"><div class="n">${fmt(r.injured)}</div><div class="l">Injured</div></div>
   </div>
   <table class="tbl"><tr><th>Category</th><th>Incidents</th></tr>
-  ${CAT.map(c=>`<tr><td>${CATLABEL[c]}</td><td>${fmt(r[c])}</td></tr>`).join('')}
+  ${CAT.map(c=>{ const on=filter===c, next=on?'all':c;
+    return `<tr class="catrow${on?' on':''}" onclick="setFilter('${next}')">
+      <td><button class="link" aria-pressed="${on}" onclick="event.stopPropagation();setFilter('${next}')">${CATLABEL[c]}</button></td>
+      <td>${fmt(r[c])}</td></tr>`; }).join('')}
   <tr><td><b>Rate per 100k</b></td><td><b>${r.rate}</b></td></tr></table>
-  <h3>Most severe incidents, 2025</h3>
+  <h3>Most severe ${filter==='all'?'':CATLABEL[filter].toLowerCase()+' '}incidents, 2025</h3>
   ${tops.length?tops.map(t=>`
     <div class="inc">
       <div class="top"><span class="where">${t.city||'Texas'}</span><span class="when">${t.date}</span></div>
       <div class="addr">${t.addr||''}</div>
       <div class="toll">${t.k} killed · ${t.i} injured</div>
       <div class="srcs">${t.src.map(u=>`<a href="${u}" target="_blank" rel="noopener">${new URL(u).hostname.replace(/^www\./,'')}</a>`).join('')}</div>
-    </div>`).join(''):'<p class="muted">None recorded.</p>'}
+    </div>`).join(''):`<p class="muted">None recorded${filter==='all'?'':' in this category'}.</p>`}
   <p class="muted">Headlines aren't in the GVA export — these link to the sources GVA cited.</p>`;
 }
 function suicideNote(){
@@ -409,11 +418,13 @@ map.on('click', e=>{
   }
 });
 
-document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
-  filter=c.dataset.cat;
-  document.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed', x===c));
+// One owner of filter state, so the chip bar and the district sidebar stay in sync.
+window.setFilter = function(c){
+  filter=c;
+  document.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed', x.dataset.cat===c));
   drawPoints(); renderPanel();
-});
+};
+document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>setFilter(c.dataset.cat));
 function segPair(aId,bId,setter){
   const a=$(aId), b=$(bId);
   [[a,b],[b,a]].forEach(([x,y])=>x.onclick=()=>{

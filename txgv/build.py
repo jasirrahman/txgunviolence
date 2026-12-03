@@ -1,5 +1,6 @@
-import pandas as pd, json, re, math
-U='/mnt/user-data/uploads/'
+import pandas as pd, json, re, math, os
+# Folder holding the raw files below; override with TXGV_UPLOADS=/path/to/folder/
+U=os.environ.get('TXGV_UPLOADS','/mnt/user-data/uploads/')
 RAW=U+'e214e29b-Gun_Violence_Archive_-_Texas_Gun_Sense_-_Jasir_Rahman_-_Incidents_and_Participants_-_20140101-20251231.xlsx'
 
 inc=pd.read_excel(RAW, sheet_name='Incidents 20140101-20251231', header=6)
@@ -59,19 +60,29 @@ def attach(g, pop):
     return g
 for g,p in [(H25,hpop),(HALL,hpop),(S25,spop),(SALL,spop)]: attach(g,p)
 
-# ---- top 3 per district (2025, by victims) ----
+# ---- most severe incidents per district (2025, by victims) ----
+# Each district gets the union of its overall top 3 and the top 3 within every
+# category, in one severity-sorted list. Each record carries `cat`, the same
+# 7-char flag string as pts[6]. The front end takes the first 3 for "all", or
+# filters by a category flag and takes the first 3 for that category.
+CATKEYS=['homicide','suicide','dv','mass','aw','accidental','police']
 def top3(df, col):
     df=df.copy()
     df['_sev']=df['# Victims Killed'].fillna(0)*2+df['# Victims Injured'].fillna(0)
     out={}
     for dist, grp in df.groupby(col):
-        rows=grp.sort_values('_sev', ascending=False).head(3)
+        srt=grp.sort_values('_sev', ascending=False)
+        keep=set(srt.index[:3])
+        for k in CATKEYS:
+            keep.update(srt.index[srt[k].values][:3])
+        rows=srt[srt.index.isin(keep)]
         out[int(dist)]=[{
             'date': r['Date'].strftime('%Y-%m-%d') if pd.notna(r['Date']) else '',
             'city': r['City'] if pd.notna(r['City']) else '',
             'addr': r['Address'] if pd.notna(r['Address']) else '',
             'k': int(r['# Victims Killed'] or 0), 'i': int(r['# Victims Injured'] or 0),
             'src': [u for u in str(r['Sources']).split('\n') if u.startswith('http')][:3],
+            'cat': ''.join('1' if r[k] else '0' for k in CATKEYS),
         } for _,r in rows.iterrows()]
     return out
 
