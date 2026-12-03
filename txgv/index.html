@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en" data-palette="#257de0,#ec4647">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TXGunViolence — Prototype</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<style>
+:root{
+  color-scheme: light;
+  --surface-0:#f7f7f5; --surface-1:#ffffff; --surface-2:#f0f0ee;
+  --border:#e0e0dc; --border-strong:#c8c8c2;
+  --text-1:#191919; --text-2:#5c5c57; --text-3:#8a8a84;
+  --accent:#ec4647; --accent-ink:#b02a2b;
+  --s100:#cce3fd; --s200:#9dc8f7; --s300:#6aabf1; --s400:#338ced;
+  --s500:#2370cd; --s600:#1757ac; --s700:#0e3d7e;
+  --warn-bg:#fdf4e3; --warn-bd:#e8c889; --warn-ink:#7a5518;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){
+ :root:where(:not([data-theme="light"])){
+  color-scheme: dark;
+  --surface-0:#121212; --surface-1:#191919; --surface-2:#232323;
+  --border:#333; --border-strong:#4a4a4a;
+  --text-1:#efefef; --text-2:#a8a8a2; --text-3:#7c7c76;
+  --accent:#eb6263; --accent-ink:#f08b8c;
+  --warn-bg:#2b2311; --warn-bd:#5c4a1f; --warn-ink:#e2c489;
+ }
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:var(--surface-0); color:var(--text-1);
+  display:flex; flex-direction:column; overflow:hidden;
+}
+header{
+  padding:10px 16px; background:var(--surface-1); border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:16px; flex-wrap:wrap; flex:none;
+}
+h1{font-size:15px;margin:0;font-weight:650;letter-spacing:-.01em}
+h1 span{color:var(--text-3);font-weight:400}
+.seg{display:flex;border:1px solid var(--border-strong);border-radius:7px;overflow:hidden}
+.seg button{
+  font:inherit;font-size:12.5px;padding:5px 12px;border:0;background:var(--surface-1);
+  color:var(--text-2);cursor:pointer;
+}
+.seg button+button{border-left:1px solid var(--border-strong)}
+.seg button[aria-pressed="true"]{background:var(--s600);color:#fff;font-weight:600}
+.spacer{flex:1}
+#searchbox{
+  font:inherit;font-size:12.5px;padding:6px 10px;border:1px solid var(--border-strong);
+  border-radius:7px;background:var(--surface-1);color:var(--text-1);width:230px;
+}
+#chips{
+  padding:8px 16px;background:var(--surface-1);border-bottom:1px solid var(--border);
+  display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex:none;
+}
+.chip{
+  font:inherit;font-size:12px;padding:4px 11px;border-radius:999px;cursor:pointer;
+  border:1px solid var(--border-strong);background:var(--surface-1);color:var(--text-2);
+}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.chip b{font-variant-numeric:tabular-nums;font-weight:inherit;opacity:.75;margin-left:4px}
+.chiplabel{font-size:11.5px;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
+main{flex:1;display:flex;min-height:0}
+#map{flex:1;min-width:0;background:var(--surface-2)}
+aside{
+  width:370px;flex:none;background:var(--surface-1);border-left:1px solid var(--border);
+  overflow-y:auto;padding:16px;
+}
+@media (max-width:860px){ main{flex-direction:column} aside{width:auto;max-height:46%;border-left:0;border-top:1px solid var(--border)} }
+.tiles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:10px 0 16px}
+.tile{background:var(--surface-2);border:1px solid var(--border);border-radius:9px;padding:9px 10px}
+.tile .n{font-size:21px;font-weight:660;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.15}
+.tile .l{font-size:10.5px;color:var(--text-3);text-transform:uppercase;letter-spacing:.055em;margin-top:2px}
+h2{font-size:15px;margin:0 0 2px;font-weight:650;letter-spacing:-.01em}
+.sub{font-size:12px;color:var(--text-2);margin:0 0 4px}
+h3{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--text-3);margin:18px 0 7px;font-weight:600}
+.inc{border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:8px;background:var(--surface-1)}
+.inc .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.inc .where{font-weight:600;font-size:13px}
+.inc .when{font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.inc .addr{font-size:12px;color:var(--text-2);margin-top:1px}
+.inc .toll{font-size:12px;margin-top:5px;font-weight:600;color:var(--accent-ink)}
+.srcs{margin-top:6px;display:flex;flex-wrap:wrap;gap:5px}
+.srcs a{
+  font-size:11px;color:var(--s600);text-decoration:none;border:1px solid var(--border);
+  padding:2px 7px;border-radius:5px;background:var(--surface-2);
+}
+.srcs a:hover{border-color:var(--s400);text-decoration:underline}
+.note{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn-ink);
+  border-radius:8px;padding:9px 11px;font-size:12px;line-height:1.45;margin:10px 0}
+.note b{font-weight:680}
+.legend{
+  position:absolute;bottom:18px;left:12px;z-index:500;background:var(--surface-1);
+  border:1px solid var(--border);border-radius:9px;padding:9px 11px;font-size:11px;
+  box-shadow:0 1px 4px rgba(0,0,0,.09);
+}
+.ramp{display:flex;height:9px;width:168px;border-radius:3px;overflow:hidden;margin:5px 0 3px}
+.ramp i{flex:1}
+.rampends{display:flex;justify-content:space-between;color:var(--text-3);font-variant-numeric:tabular-nums}
+.legtitle{font-weight:650;color:var(--text-2);font-size:10.5px;text-transform:uppercase;letter-spacing:.055em}
+.legdot{display:flex;align-items:center;gap:6px;margin-top:8px;color:var(--text-2);
+  padding-top:7px;border-top:1px solid var(--border)}
+.legdot em{width:9px;height:9px;border-radius:50%;background:var(--accent);
+  border:1.5px solid var(--surface-1);box-shadow:0 0 0 1px rgba(0,0,0,.18);font-style:normal}
+footer{
+  flex:none;padding:7px 16px;background:var(--surface-1);border-top:1px solid var(--border);
+  font-size:11px;color:var(--text-3);display:flex;gap:14px;flex-wrap:wrap;align-items:center
+}
+footer b{color:var(--text-2);font-weight:620}
+.pill{background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:1px 7px;font-family:var(--mono);font-size:10.5px}
+.leaflet-container{font:inherit;background:var(--surface-2)}
+.citylab span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;
+  font-size:10.5px;font-weight:650;color:#5c5c57;letter-spacing:.02em;
+  text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;pointer-events:none}
+.dpop{font-size:12.5px}
+.dpop b{font-size:13.5px}
+table.tbl{width:100%;border-collapse:collapse;font-size:11.5px;font-variant-numeric:tabular-nums}
+table.tbl th,table.tbl td{text-align:right;padding:3px 5px;border-bottom:1px solid var(--border)}
+table.tbl th:first-child,table.tbl td:first-child{text-align:left}
+table.tbl th{color:var(--text-3);font-weight:600;text-transform:uppercase;font-size:10px;letter-spacing:.05em}
+.muted{color:var(--text-3);font-size:12px}
+button.link{background:none;border:0;color:var(--s600);font:inherit;font-size:11.5px;cursor:pointer;padding:0;text-decoration:underline}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>TXGunViolence <span>· prototype</span></h1>
+  <div class="seg" role="group" aria-label="Chamber">
+    <button id="bHouse" aria-pressed="true">TX House</button>
+    <button id="bSenate" aria-pressed="false">TX Senate</button>
+  </div>
+  <div class="seg" role="group" aria-label="Shading metric">
+    <button id="mRate" aria-pressed="true">Rate / 100k</button>
+    <button id="mCount" aria-pressed="false">Incidents</button>
+  </div>
+  <div class="spacer"></div>
+  <input id="searchbox" type="search" placeholder="District number or city…" aria-label="Search district or city">
+</header>
+
+<div id="chips">
+  <span class="chiplabel">Filter</span>
+  <button class="chip" data-cat="all" aria-pressed="true">All</button>
+  <button class="chip" data-cat="homicide" aria-pressed="false">Homicide / assault<b></b></button>
+  <button class="chip" data-cat="dv" aria-pressed="false">Domestic violence<b></b></button>
+  <button class="chip" data-cat="mass" aria-pressed="false">Mass shooting<b></b></button>
+  <button class="chip" data-cat="aw" aria-pressed="false">Assault weapon<b></b></button>
+  <button class="chip" data-cat="accidental" aria-pressed="false">Accidental / family fire<b></b></button>
+  <button class="chip" data-cat="police" aria-pressed="false">Officer-involved<b></b></button>
+  <button class="chip" data-cat="suicide" aria-pressed="false">Suicide<b></b></button>
+</div>
+
+<main>
+  <div id="map" style="position:relative">
+    <div class="legend" id="legend">
+      <div class="legtitle" id="legTitle">Incidents per 100k</div>
+      <div class="ramp" id="ramp"></div>
+      <div class="rampends"><span id="rLo">0</span><span id="rHi"></span></div>
+      <div class="legdot"><em></em> <span>Incident (size = people shot)</span></div>
+    </div>
+  </div>
+  <aside id="panel"></aside>
+</main>
+
+<footer>
+  <span><b>Data provided by the Gun Violence Archive.</b></span>
+  <span class="pill">2025</span>
+  <span id="fCount"></span>
+  <span>Counties: US Census via us-atlas · Districts: TIGERweb 2026 plan</span>
+  <button class="link" id="tblBtn">Table view</button>
+</footer>
+
+<script src="vendor/leaflet.js"></script>
+<script>
+const CAT = ['homicide','suicide','dv','mass','aw','accidental','police'];
+const CATLABEL = {homicide:'Homicide / assault',suicide:'Suicide',dv:'Domestic violence',
+  mass:'Mass shooting',aw:'Assault weapon',accidental:'Accidental / family fire',police:'Officer-involved'};
+const RAMP = ['#cce3fd','#9dc8f7','#6aabf1','#338ced','#2370cd','#1757ac','#0e3d7e'];
+
+let DATA=null, chamber='house', metric='rate', filter='all', selected=null, showTable=false;
+let map, geoLayer=null, ptLayer=null, geo={house:null,senate:null}, breaks=[];
+const $=id=>document.getElementById(id);
+const fmt=n=>n.toLocaleString('en-US');
+
+/* ---------- map ---------- */
+map = L.map('map',{zoomControl:true, preferCanvas:true}).setView([31.2,-99.3],6);
+let countyLayer=null;
+fetch('tx-counties.json').then(r=>r.json()).then(fc=>{
+  countyLayer = L.geoJSON(fc,{interactive:false,
+    style:{color:'#b9b9b2', weight:.6, fillColor:'#e9e9e4', fillOpacity:1}}).addTo(map);
+  countyLayer.bringToBack();
+});
+
+/* ---------- helpers ---------- */
+function rows(){ return DATA[chamber].y2025; }
+function rowFor(d){ return rows().find(r=>r.district===d); }
+function value(r){ return metric==='rate' ? r.rate : r.inc; }
+
+function computeBreaks(){
+  const v = rows().map(value).filter(x=>x!=null).sort((a,b)=>a-b);
+  breaks = [];
+  for(let i=1;i<7;i++) breaks.push(v[Math.floor(v.length*i/7)]);
+}
+function colorFor(r){
+  if(!r) return 'var(--surface-2)';
+  const v=value(r); let i=0; while(i<breaks.length && v>breaks[i]) i++;
+  return RAMP[i];
+}
+function ptMatches(p){ return filter==='all' || p[6][CAT.indexOf(filter)]==='1'; }
+function ptRadius(p){ const n=p[4]+p[5]; return Math.min(11, 3.1 + Math.sqrt(n)*1.9); }
+
+/* ---------- layers ---------- */
+function drawGeo(){
+  if(geoLayer){ map.removeLayer(geoLayer); geoLayer=null; }
+  const g = geo[chamber];
+  if(!g){ updateLegend(); return; }
+  computeBreaks();
+  geoLayer = L.geoJSON(g,{
+    style: f=>{
+      const d=+f.properties.BASENAME, r=rowFor(d);
+      return {fillColor:colorFor(r), fillOpacity:selected&&selected!==d?.3:.82,
+              color: selected===d?'#191919':'#ffffff', weight: selected===d?2.2:.7};
+    },
+    onEachFeature:(f,l)=>{
+      const d=+f.properties.BASENAME;
+      l.on('click',()=>selectDistrict(d));
+      l.on('mouseover',e=>{ const r=rowFor(d);
+        l.bindTooltip(`<span class="dpop"><b>${chamber==='house'?'HD':'SD'} ${d}</b><br>${r?fmt(r.inc)+' incidents · '+r.rate+' / 100k':'no data'}</span>`,
+          {sticky:true}).openTooltip(e.latlng); });
+    }
+  }).addTo(map);
+  if(countyLayer) countyLayer.bringToBack();
+  if(ptLayer) ptLayer.bringToFront();
+  updateLegend();
+}
+function drawPoints(){
+  if(ptLayer){ map.removeLayer(ptLayer); }
+  const di = chamber==='house'?2:3;
+  const feats = DATA.pts.filter(p=>ptMatches(p) && (!selected || p[di]===selected));
+  ptLayer = L.layerGroup(feats.map(p=>
+    L.circleMarker([p[0],p[1]],{
+      radius:ptRadius(p), color:'#ffffff', weight:1.1, opacity:.95,
+      fillColor:'var(--accent)', fillColor:getComputedStyle(document.body).getPropertyValue('--accent').trim(),
+      fillOpacity:.8
+    }).bindPopup(
+      `<div class="dpop"><b>${p[8]||'Texas'}</b> &middot; ${p[7]}/2025<br>`+
+      `${p[4]} killed · ${p[5]} injured<br>`+
+      `<span style="color:#777">HD ${p[2]||'—'} · SD ${p[3]||'—'}</span></div>`)
+  )).addTo(map);
+  $('fCount').textContent = `${fmt(feats.length)} incidents shown`;
+  drawCities();
+}
+let cityLayer=null;
+function drawCities(){
+  if(cityLayer){ map.removeLayer(cityLayer); cityLayer=null; }
+  if(map.getZoom()<8) return;
+  const b=map.getBounds(), di=chamber==='house'?2:3;
+  const acc={};
+  for(const p of DATA.pts){
+    if(!ptMatches(p)) continue;
+    if(selected && p[di]!==selected) continue;
+    if(!p[8] || !b.contains([p[0],p[1]])) continue;
+    (acc[p[8]] = acc[p[8]] || {n:0,la:0,lo:0});
+    acc[p[8]].n++; acc[p[8]].la+=p[0]; acc[p[8]].lo+=p[1];
+  }
+  const top=Object.entries(acc).sort((a,b)=>b[1].n-a[1].n).slice(0,14);
+  cityLayer=L.layerGroup(top.map(([name,v])=>
+    L.marker([v.la/v.n, v.lo/v.n],{interactive:false, icon:L.divIcon({className:'citylab',
+      html:`<span>${name}</span>`, iconSize:[0,0]})}))).addTo(map);
+}
+map.on('zoomend moveend', ()=>{ if(DATA) drawCities(); });
+
+function updateLegend(){
+  const have = !!geo[chamber];
+  $('legTitle').style.display = $('ramp').style.display = have?'flex':'none';
+  $('legTitle').style.display = $('rLo').parentNode.style.display = have?'':'none';
+  if(!have) return;
+  $('legTitle').textContent = metric==='rate'?'Incidents per 100k':'Incidents (2025)';
+  $('ramp').innerHTML = RAMP.map(c=>`<i style="background:${c}"></i>`).join('');
+  const v=rows().map(value);
+  $('rLo').textContent = Math.min(...v).toLocaleString();
+  $('rHi').textContent = Math.max(...v).toLocaleString();
+}
+
+/* ---------- panel ---------- */
+function chipCounts(){
+  const di = chamber==='house'?2:3;
+  const pool = DATA.pts.filter(p=>!selected || p[di]===selected);
+  document.querySelectorAll('.chip').forEach(c=>{
+    const k=c.dataset.cat; const b=c.querySelector('b'); if(!b) return;
+    b.textContent = fmt(pool.filter(p=>p[6][CAT.indexOf(k)]==='1').length);
+  });
+}
+function statewide(){
+  const rs=rows();
+  const tot=rs.reduce((a,r)=>a+r.inc,0), k=rs.reduce((a,r)=>a+r.killed,0), i=rs.reduce((a,r)=>a+r.injured,0);
+  const top=[...rs].sort((a,b)=>b.rate-a.rate).slice(0,10);
+  const lab=chamber==='house'?'HD':'SD';
+  return `
+  <h2>Texas, 2025</h2>
+  <p class="sub">All incidents recorded by the Gun Violence Archive.</p>
+  <div class="tiles">
+    <div class="tile"><div class="n">${fmt(tot)}</div><div class="l">Incidents</div></div>
+    <div class="tile"><div class="n">${fmt(k)}</div><div class="l">Killed</div></div>
+    <div class="tile"><div class="n">${fmt(i)}</div><div class="l">Injured</div></div>
+  </div>
+  <div class="note"><b>Prototype — not for publication.</b> GVA's licence requires their written
+  permission before this data is shown publicly or given to a third party.</div>
+  <h3>Highest rate per 100k</h3>
+  <table class="tbl"><tr><th>District</th><th>Inc.</th><th>Killed</th><th>/100k</th></tr>
+  ${top.map(r=>`<tr><td><button class="link" onclick="selectDistrict(${r.district})">${lab} ${r.district}</button></td>
+    <td>${fmt(r.inc)}</td><td>${fmt(r.killed)}</td><td>${r.rate}</td></tr>`).join('')}
+  </table>
+  <p class="muted" style="margin-top:14px">Click any district on the map, or click an empty spot to
+  find the nearest recorded incident.</p>
+  <p class="muted">GVA recorded ${fmt(DATA.meta.n)} Texas incidents in 2025; 2 carry no coordinates or
+  district and are left out of the totals above. Categories overlap, so they sum to more than the total.</p>`;
+}
+function districtPanel(d){
+  const r=rowFor(d), lab=chamber==='house'?'House District':'Senate District';
+  const tops=(DATA[chamber].top[d]||[]);
+  const sw=rows().reduce((a,x)=>a+x.inc,0)/rows().length;
+  if(!r) return `<h2>${lab} ${d}</h2><p class="sub">No incidents recorded for 2025.</p>`;
+  const cmp = r.inc>sw ? `${(r.inc/sw).toFixed(1)}× the statewide district average`
+                       : `${(r.inc/sw).toFixed(2)}× the statewide district average`;
+  return `
+  ${filter==='suicide'?suicideNote():''}
+  <button class="link" onclick="selectDistrict(null)">&larr; All of Texas</button>
+  <h2 style="margin-top:8px">${lab} ${d}</h2>
+  <p class="sub">${fmt(r.pop)} residents · ${cmp}</p>
+  <div class="tiles">
+    <div class="tile"><div class="n">${fmt(r.inc)}</div><div class="l">Incidents</div></div>
+    <div class="tile"><div class="n">${fmt(r.killed)}</div><div class="l">Killed</div></div>
+    <div class="tile"><div class="n">${fmt(r.injured)}</div><div class="l">Injured</div></div>
+  </div>
+  <table class="tbl"><tr><th>Category</th><th>Incidents</th></tr>
+  ${CAT.map(c=>`<tr><td>${CATLABEL[c]}</td><td>${fmt(r[c])}</td></tr>`).join('')}
+  <tr><td><b>Rate per 100k</b></td><td><b>${r.rate}</b></td></tr></table>
+  <h3>Most severe incidents, 2025</h3>
+  ${tops.length?tops.map(t=>`
+    <div class="inc">
+      <div class="top"><span class="where">${t.city||'Texas'}</span><span class="when">${t.date}</span></div>
+      <div class="addr">${t.addr||''}</div>
+      <div class="toll">${t.k} killed · ${t.i} injured</div>
+      <div class="srcs">${t.src.map(u=>`<a href="${u}" target="_blank" rel="noopener">${new URL(u).hostname.replace(/^www\./,'')}</a>`).join('')}</div>
+    </div>`).join(''):'<p class="muted">None recorded.</p>'}
+  <p class="muted">Headlines aren't in the GVA export — these link to the sources GVA cited.</p>`;
+}
+function suicideNote(){
+  return `<div class="note"><b>This layer is not usable as-is.</b> GVA logged
+  ${DATA.house.y2025.reduce((a,r)=>a+r.suicide,0)} firearm suicides statewide in 2025; CDC recorded
+  2,779 in Texas in 2024. GVA is built from news reports, and suicides are rarely reported, so this
+  shows roughly 5% of them. Use CDC/Johns Hopkins district rates for suicide instead.</div>`;
+}
+function tableView(){
+  const lab=chamber==='house'?'HD':'SD';
+  return `<button class="link" onclick="toggleTable()">&larr; Back to map detail</button>
+  <h2 style="margin-top:8px">All districts</h2>
+  <p class="sub">Text equivalent of the map shading.</p>
+  <table class="tbl"><tr><th>District</th><th>Inc.</th><th>Killed</th><th>Injured</th><th>/100k</th></tr>
+  ${[...rows()].sort((a,b)=>a.district-b.district).map(r=>
+    `<tr><td><button class="link" onclick="selectDistrict(${r.district})">${lab} ${r.district}</button></td>
+     <td>${fmt(r.inc)}</td><td>${fmt(r.killed)}</td><td>${fmt(r.injured)}</td><td>${r.rate}</td></tr>`).join('')}
+  </table>`;
+}
+function renderPanel(){
+  const warn = filter==='suicide' ? suicideNote() : '';
+  $('panel').innerHTML = showTable ? warn+tableView()
+    : (selected ? districtPanel(selected) : warn+statewide());
+  $('panel').scrollTop=0;
+}
+function refresh(){ drawGeo(); drawPoints(); chipCounts(); renderPanel(); }
+
+/* ---------- interaction ---------- */
+window.selectDistrict = function(d){
+  selected=d; showTable=false;
+  refresh();
+  if(d){
+    const f = geo[chamber] && geo[chamber].features.find(f=>+f.properties.BASENAME===d);
+    if(f){ map.fitBounds(L.geoJSON(f).getBounds(),{padding:[26,26]}); }
+    else {
+      const di=chamber==='house'?2:3, ps=DATA.pts.filter(p=>p[di]===d);
+      if(ps.length) map.fitBounds(L.latLngBounds(ps.map(p=>[p[0],p[1]])).pad(.35));
+    }
+  } else { map.setView([31.2,-99.3],6); }
+};
+window.toggleTable = function(){ showTable=!showTable; renderPanel(); };
+$('tblBtn').onclick = window.toggleTable;
+
+map.on('click', e=>{
+  if(!DATA) return;
+  const di=chamber==='house'?2:3;
+  let best=null,bd=1e9;
+  for(const p of DATA.pts){
+    if(!ptMatches(p)) continue;
+    if(selected && p[di]!==selected) continue;
+    const dx=(p[1]-e.latlng.lng)*Math.cos(e.latlng.lat*Math.PI/180), dy=p[0]-e.latlng.lat;
+    const d=dx*dx+dy*dy; if(d<bd){bd=d;best=p;}
+  }
+  if(best){
+    const miles=Math.sqrt(bd)*69;
+    L.popup().setLatLng([best[0],best[1]]).setContent(
+      `<div class="dpop"><b>Nearest recorded incident</b><br>`+
+      `${miles.toFixed(1)} miles from where you clicked<br><br>`+
+      `${best[8]||'Texas'} &middot; ${best[7]}/2025<br>${best[4]} killed · ${best[5]} injured</div>`).openOn(map);
+  }
+});
+
+document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
+  filter=c.dataset.cat;
+  document.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed', x===c));
+  drawPoints(); renderPanel();
+});
+function segPair(aId,bId,setter){
+  const a=$(aId), b=$(bId);
+  [[a,b],[b,a]].forEach(([x,y])=>x.onclick=()=>{
+    x.setAttribute('aria-pressed','true'); y.setAttribute('aria-pressed','false');
+    setter(x===a); refresh();
+  });
+}
+segPair('bHouse','bSenate',isFirst=>{ chamber=isFirst?'house':'senate'; selected=null; });
+segPair('mRate','mCount',isFirst=>{ metric=isFirst?'rate':'count'; });
+
+$('searchbox').onchange = e=>{
+  const q=e.target.value.trim();
+  if(!q) return selectDistrict(null);
+  if(/^\d+$/.test(q)) return selectDistrict(+q);
+  const hit=DATA.pts.find(p=>(p[8]||'').toLowerCase().startsWith(q.toLowerCase()));
+  if(hit){ map.setView([hit[0],hit[1]],11); }
+};
+
+/* ---------- boot ---------- */
+async function boot(){
+  DATA = await fetch('data.json').then(r=>r.json());
+  refresh();
+  const B='https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Legislative/MapServer';
+  const q=l=>`${B}/${l}/query?`+new URLSearchParams({where:"STATE='48'",outFields:'BASENAME',
+      returnGeometry:'true',maxAllowableOffset:'0.004',geometryPrecision:'4',outSR:'4326',f:'geojson'});
+  try{
+    const [h,s]=await Promise.all([fetch(q(2)).then(r=>r.json()),fetch(q(1)).then(r=>r.json())]);
+    geo.house=h; geo.senate=s; refresh();
+  }catch(err){
+    $('legend').insertAdjacentHTML('beforeend',
+      '<div style="margin-top:7px;color:var(--warn-ink);max-width:170px;line-height:1.35">District shading off: this viewer blocks the Census boundary service. Counties shown instead. Works when self-hosted.</div>');
+  }
+}
+boot();
+</script>
+</body>
+</html>
